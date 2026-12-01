@@ -139,18 +139,19 @@
 
           <!-- Upload de PDF -->
           <div id="area-upload-pdf" class="border-2 border-dashed border-slate-200 rounded-lg p-5 text-center hover:border-slate-400 transition-colors cursor-pointer bg-slate-50/50">
-            <input type="file" id="arquivo-pdf" accept=".pdf,application/pdf" class="hidden" onchange="window.app.atualizarNomeArquivo(this)" />
+            <input type="file" id="arquivo-pdf" accept=".pdf,application/pdf" multiple class="hidden" onchange="window.app.adicionarArquivos(this.files); this.value = '';" />
             <div onclick="document.getElementById('arquivo-pdf').click()">
               <svg class="mx-auto h-8 w-8 text-slate-400 mb-1" stroke="currentColor" fill="none" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
               </svg>
               <p id="label-arquivo" class="text-sm font-medium text-slate-700">
-                Clique ou arraste um arquivo PDF aqui
+                Clique ou arraste até 3 arquivos PDF aqui
               </p>
               <p class="text-[11px] text-slate-500 mt-0.5">
-                Somente arquivos PDF com texto selecionável (máx. 25MB)
+                Somente arquivos PDF com texto selecionável (máx. 25MB cada)
               </p>
             </div>
+            <ul id="lista-arquivos" class="hidden mt-3 space-y-1.5 text-left"></ul>
           </div>
 
           <!-- Colar Texto Direto -->

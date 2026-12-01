@@ -2,7 +2,9 @@
  * Gestor Inteligente de Estudos e Simulador de Provas Multiagentes
  */
 
-const ALT_BASE = "flex items-start space-x-2.5 p-3 rounded border text-sm";
+// Quantidade máxima de PDFs enviados de uma vez (igual ao limite da API)
+const MAX_PDFS = 3;
+const ALT_BASE ="flex items-start space-x-2.5 p-3 rounded border text-sm";
 
 function esc(valor) {
   return String(valor ?? '')
@@ -17,6 +19,7 @@ class StudyApp {
   constructor() {
     this.currentData = null;
     this.tipoEntrada = 'pdf'; // 'pdf' | 'text'
+    this.arquivosPdf = []; // PDFs selecionados (até MAX_PDFS)
     this.respostasUsuario = {};
     // O sistema sempre abre no Google Gemini
     this.providerAtual = 'gemini';
@@ -35,7 +38,6 @@ class StudyApp {
 
   configurarArrastarSoltar() {
     const area = document.getElementById('area-upload-pdf');
-    const input = document.getElementById('arquivo-pdf');
     ['dragenter', 'dragover'].forEach(evt => area.addEventListener(evt, e => {
       e.preventDefault();
       area.classList.add('border-slate-500');
@@ -45,17 +47,61 @@ class StudyApp {
       area.classList.remove('border-slate-500');
     }));
     area.addEventListener('drop', e => {
-      const arquivo = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (!arquivo) return;
-      if (!arquivo.name.toLowerCase().endsWith('.pdf')) {
-        alert('Somente arquivos PDF são aceitos.');
-        return;
+      if (e.dataTransfer.files && e.dataTransfer.files.length) {
+        this.adicionarArquivos(e.dataTransfer.files);
       }
-      const dt = new DataTransfer();
-      dt.items.add(arquivo);
-      input.files = dt.files;
-      this.atualizarNomeArquivo(input);
     });
+  }
+
+  // Adiciona PDFs à lista (até MAX_PDFS), ignorando repetidos e arquivos que não são PDF
+  adicionarArquivos(lista) {
+    const novos = Array.from(lista || []);
+    const naoPdf = novos.filter(f => !f.name.toLowerCase().endsWith('.pdf'));
+    if (naoPdf.length) {
+      alert('Somente arquivos PDF são aceitos.');
+    }
+    let ignorados = 0;
+    for (const arquivo of novos) {
+      if (!arquivo.name.toLowerCase().endsWith('.pdf')) continue;
+      const repetido = this.arquivosPdf.some(f => f.name === arquivo.name && f.size === arquivo.size);
+      if (repetido) continue;
+      if (this.arquivosPdf.length >= MAX_PDFS) {
+        ignorados++;
+        continue;
+      }
+      this.arquivosPdf.push(arquivo);
+    }
+    if (ignorados) {
+      alert(`Você pode enviar no máximo ${MAX_PDFS} arquivos PDF por vez.`);
+    }
+    this.atualizarListaArquivos();
+  }
+
+  removerArquivo(idx) {
+    this.arquivosPdf.splice(idx, 1);
+    this.atualizarListaArquivos();
+  }
+
+  atualizarListaArquivos() {
+    const label = document.getElementById('label-arquivo');
+    const lista = document.getElementById('lista-arquivos');
+    const total = this.arquivosPdf.length;
+
+    if (!total) {
+      label.textContent = `Clique ou arraste até ${MAX_PDFS} arquivos PDF aqui`;
+    } else if (total < MAX_PDFS) {
+      label.textContent = `${total} de ${MAX_PDFS} arquivos selecionados. Clique ou arraste para adicionar mais.`;
+    } else {
+      label.textContent = `${total} de ${MAX_PDFS} arquivos selecionados (limite atingido).`;
+    }
+
+    lista.classList.toggle('hidden', total === 0);
+    lista.innerHTML = this.arquivosPdf.map((f, idx) => `
+      <li class="flex items-center justify-between bg-white border border-slate-200 rounded px-3 py-1.5 text-xs text-slate-700">
+        <span class="truncate pr-3">${idx + 1}. ${esc(f.name)} <span class="text-slate-400">(${(f.size / 1024).toFixed(1)} KB)</span></span>
+        <button type="button" onclick="event.stopPropagation(); window.app.removerArquivo(${idx})"
+          class="text-slate-400 hover:text-red-600 font-medium shrink-0">Remover</button>
+      </li>`).join('');
   }
 
   selecionarAbaEntrada(tipo) {
@@ -71,15 +117,6 @@ class StudyApp {
     btnText.className = tipo === 'pdf' ? inativo : ativo;
     areaPdf.classList.toggle('hidden', tipo !== 'pdf');
     areaText.classList.toggle('hidden', tipo === 'pdf');
-  }
-
-  atualizarNomeArquivo(input) {
-    const label = document.getElementById('label-arquivo');
-    if (input.files && input.files[0]) {
-      label.textContent = `Arquivo selecionado: ${input.files[0].name} (${(input.files[0].size / 1024).toFixed(1)} KB)`;
-    } else {
-      label.textContent = "Clique ou arraste um arquivo PDF aqui";
-    }
   }
 
   mudarAbaResultado(aba) {
@@ -108,12 +145,10 @@ class StudyApp {
     const horas = parseFloat(document.getElementById('horas').value) || 2.0;
     const numQuestoes = parseInt(document.getElementById('num-questoes').value) || 5;
 
-    let fileInput = null;
     let texto = '';
     if (this.tipoEntrada === 'pdf') {
-      fileInput = document.getElementById('arquivo-pdf');
-      if (!fileInput.files || !fileInput.files[0]) {
-        alert("Por favor, selecione um arquivo PDF.");
+      if (!this.arquivosPdf.length) {
+        alert("Por favor, selecione pelo menos um arquivo PDF.");
         return;
       }
     } else {
@@ -151,7 +186,7 @@ class StudyApp {
         formData.append('horas_por_dia', horas);
         formData.append('num_questoes', numQuestoes);
         formData.append('provider', this.providerAtual);
-        formData.append('arquivo', fileInput.files[0]);
+        this.arquivosPdf.forEach(arquivo => formData.append('arquivos', arquivo));
         resp = await fetch('/api/processar-pdf', { method: 'POST', body: formData });
       } else {
         resp = await fetch('/api/processar-texto', {

@@ -10,7 +10,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-from typing import Optional
+from typing import List, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from backend.services.pdf_extractor import extract_text_from_pdf
+from backend.services.pdf_extractor import extract_text_from_pdf, combinar_materiais, MAX_PDFS
 from backend.services.crew_orchestrator import run_study_crew, CotaEsgotadaError
 from backend.services.llm_factory import get_gemini_keys, erro_de_cota_diaria
 from backend.services.demo_data import DEMO_DATA
@@ -183,18 +183,32 @@ async def processar_pdf(
     num_questoes: int = Form(5),
     provider: Optional[str] = Form(None),
     model_name: Optional[str] = Form(None),
-    arquivo: UploadFile = File(...)
+    arquivos: List[UploadFile] = File(...)
 ):
-    """Processa arquivo PDF recebido por upload, extrai o conteúdo e executa a Crew."""
+    """Processa de 1 a 3 PDFs recebidos por upload, extrai o conteúdo e executa a Crew."""
     try:
-        content_bytes = await arquivo.read()
-        if not content_bytes:
-            raise HTTPException(status_code=400, detail="Arquivo PDF vazio enviado.")
-        
-        texto_extraido = extract_text_from_pdf(content_bytes)
-        if not texto_extraido:
-            raise HTTPException(status_code=400, detail="Não foi possível extrair texto do PDF (pode ser imagem digitalizada sem OCR).")
-        
+        if not arquivos:
+            raise HTTPException(status_code=400, detail="Envie pelo menos um arquivo PDF.")
+        if len(arquivos) > MAX_PDFS:
+            raise HTTPException(status_code=400, detail=f"Envie no máximo {MAX_PDFS} arquivos PDF por vez.")
+
+        materiais = []
+        for arquivo in arquivos:
+            nome = arquivo.filename or "arquivo.pdf"
+            content_bytes = await arquivo.read()
+            if not content_bytes:
+                raise HTTPException(status_code=400, detail=f"O arquivo \"{nome}\" está vazio.")
+            try:
+                texto = extract_text_from_pdf(content_bytes)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=f"Problema no arquivo \"{nome}\": {e}")
+            if not texto:
+                raise HTTPException(status_code=400, detail=f"Não foi possível extrair texto do arquivo \"{nome}\" (pode ser imagem digitalizada sem OCR).")
+            logger.info(f"PDF \"{nome}\": {len(texto)} caracteres extraídos.")
+            materiais.append((nome, texto))
+
+        texto_extraido = combinar_materiais(materiais)
+
         chosen_provider = provider or os.getenv("LLM_PROVIDER", "demo")
         resultado = await run_in_threadpool(
             run_study_crew,
